@@ -50,7 +50,7 @@ public sealed class EnglishLexicon
     };
 
     private static readonly Regex DoubledConsonantIng = new(@"([bcdgklmnprstvxz])\1ing$|cking$", RegexOptions.Compiled);
-    private static readonly Regex DoubledConsonantEd = new(@"([bcdgklmnprstvz])\1ed$", RegexOptions.Compiled);
+    private static readonly Regex DoubledConsonantEd = new(@"([bcdgklmnprstvz])\1ed$|cked$", RegexOptions.Compiled);
     private static readonly Regex VersusRegex = new(@"^vs\.?$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private readonly Dictionary<string, Entry> _golds;
@@ -116,13 +116,13 @@ public sealed class EnglishLexicon
     // which EnglishTextNormalizer performs before tokenization)
     // ------------------------------------------------------------------
 
-    public string? Phonemize(string text, string? tag, TokenContext ctx)
+    public string? Phonemize(string text, string? tag, TokenContext ctx, Func<string, string?>? secondaryLookup = null)
     {
         string word = text.Replace('‘', '\'').Replace('’', '\'').Normalize(NormalizationForm.FormKC);
         double? stress = word == word.ToLowerInvariant()
             ? null
             : (word == word.ToUpperInvariant() ? 2 : 0.5);
-        return GetWord(word, tag, stress, ctx);
+        return GetWord(word, tag, stress, ctx, secondaryLookup);
     }
 
     // ------------------------------------------------------------------
@@ -172,6 +172,13 @@ public sealed class EnglishLexicon
 
         switch (word)
         {
+            case "Ms":
+            case "Ms.":
+                return "mˈɪz";
+            case "PM" when tag != null && tag.StartsWith("NN", StringComparison.Ordinal):
+                return GetNnp(word);
+            case "lead" or "Lead" when tag == "NN_METAL":
+                return "lˈɛd";
             case "a":
             case "A":
                 return tag == "DT" ? "ɐ" : "ˈA";
@@ -229,9 +236,10 @@ public sealed class EnglishLexicon
         return tag;
     }
 
-    public bool IsKnown(string word, string? tag)
+    public bool IsKnown(string word, string? tag, Func<string, string?>? secondaryLookup = null)
     {
         if (InGolds(word) || Symbols.ContainsKey(word) || InSilvers(word)) return true;
+        if (secondaryLookup != null && secondaryLookup(word) != null) return true;
         if (!IsAlpha(word) || !word.All(IsLexiconChar)) return false;
         if (word.Length == 1) return true;
         if (word == word.ToUpperInvariant() && InGolds(word.ToLowerInvariant())) return true;
@@ -239,8 +247,9 @@ public sealed class EnglishLexicon
         return tail == tail.ToUpperInvariant();
     }
 
-    public string? Lookup(string word, string? tag, double? stress, TokenContext? ctx)
+    public string? Lookup(string word, string? tag, double? stress, TokenContext? ctx, Func<string, string?>? secondaryLookup = null)
     {
+        string originalWord = word;
         bool isNnp = false;
         if (word == word.ToUpperInvariant() && !InGolds(word))
         {
@@ -281,6 +290,12 @@ public sealed class EnglishLexicon
             }
         }
 
+        if (ps == null && secondaryLookup != null)
+        {
+            string? sec = secondaryLookup(originalWord) ?? (originalWord != word ? secondaryLookup(word) : null);
+            if (sec != null) return EnglishPhonemes.ApplyStress(sec, stress);
+        }
+
         if (ps == null || (isNnp && ps.IndexOf(EnglishPhonemes.PrimaryStress) < 0))
         {
             string? nnp = GetNnp(word);
@@ -298,21 +313,21 @@ public sealed class EnglishLexicon
         return stem + "z";
     }
 
-    private string? StemS(string word, string? tag, double? stress, TokenContext ctx)
+    private string? StemS(string word, string? tag, double? stress, TokenContext ctx, Func<string, string?>? secondaryLookup = null)
     {
         if (word.Length < 3 || !word.EndsWith('s')) return null;
         string stem;
-        if (!word.EndsWith("ss", StringComparison.Ordinal) && IsKnown(word[..^1], tag))
+        if (!word.EndsWith("ss", StringComparison.Ordinal) && IsKnown(word[..^1], tag, secondaryLookup))
         {
             stem = word[..^1];
         }
         else if ((word.EndsWith("'s", StringComparison.Ordinal) ||
                   (word.Length > 4 && word.EndsWith("es", StringComparison.Ordinal) && !word.EndsWith("ies", StringComparison.Ordinal)))
-                 && IsKnown(word[..^2], tag))
+                 && IsKnown(word[..^2], tag, secondaryLookup))
         {
             stem = word[..^2];
         }
-        else if (word.Length > 4 && word.EndsWith("ies", StringComparison.Ordinal) && IsKnown(word[..^3] + "y", tag))
+        else if (word.Length > 4 && word.EndsWith("ies", StringComparison.Ordinal) && IsKnown(word[..^3] + "y", tag, secondaryLookup))
         {
             stem = word[..^3] + "y";
         }
@@ -320,7 +335,7 @@ public sealed class EnglishLexicon
         {
             return null;
         }
-        return SuffixS(Lookup(stem, tag, stress, ctx));
+        return SuffixS(Lookup(stem, tag, stress, ctx, secondaryLookup));
     }
 
     public string? SuffixEd(string? stem)
@@ -335,29 +350,29 @@ public sealed class EnglishLexicon
         return stem + "ᵻd";
     }
 
-    private string? StemEd(string word, string? tag, double? stress, TokenContext ctx)
+    private string? StemEd(string word, string? tag, double? stress, TokenContext ctx, Func<string, string?>? secondaryLookup = null)
     {
         if (word.Length < 4 || !word.EndsWith('d')) return null;
         string stem;
-        if (!word.EndsWith("dd", StringComparison.Ordinal) && IsKnown(word[..^1], tag))
+        if (!word.EndsWith("dd", StringComparison.Ordinal) && IsKnown(word[..^1], tag, secondaryLookup))
         {
             stem = word[..^1];
         }
         else if (word.Length > 4 && word.EndsWith("ed", StringComparison.Ordinal) &&
-                 !word.EndsWith("eed", StringComparison.Ordinal) && IsKnown(word[..^2], tag))
+                 !word.EndsWith("eed", StringComparison.Ordinal) && IsKnown(word[..^2], tag, secondaryLookup))
         {
             stem = word[..^2];
         }
-        else if (word.Length > 5 && DoubledConsonantEd.IsMatch(word) && IsKnown(word[..^3], tag))
+        else if (word.Length > 5 && DoubledConsonantEd.IsMatch(word) && IsKnown(word[..^3], tag, secondaryLookup))
         {
-            // Not in misaki: "stopped" -> "stop", mirroring its -ing doubling rule.
+            // Not in misaki: "stopped" -> "stop", "panicked" -> "panic", mirroring its -ing doubling rule.
             stem = word[..^3];
         }
         else
         {
             return null;
         }
-        return SuffixEd(Lookup(stem, tag, stress, ctx));
+        return SuffixEd(Lookup(stem, tag, stress, ctx, secondaryLookup));
     }
 
     public string? SuffixIng(string? stem)
@@ -374,19 +389,19 @@ public sealed class EnglishLexicon
         return stem + "ɪŋ";
     }
 
-    private string? StemIng(string word, string? tag, double? stress, TokenContext ctx)
+    private string? StemIng(string word, string? tag, double? stress, TokenContext ctx, Func<string, string?>? secondaryLookup = null)
     {
         if (word.Length < 5 || !word.EndsWith("ing", StringComparison.Ordinal)) return null;
         string stem;
-        if (word.Length > 5 && IsKnown(word[..^3], tag))
+        if (word.Length > 5 && IsKnown(word[..^3], tag, secondaryLookup))
         {
             stem = word[..^3];
         }
-        else if (IsKnown(word[..^3] + "e", tag))
+        else if (IsKnown(word[..^3] + "e", tag, secondaryLookup))
         {
             stem = word[..^3] + "e";
         }
-        else if (word.Length > 5 && DoubledConsonantIng.IsMatch(word) && IsKnown(word[..^4], tag))
+        else if (word.Length > 5 && DoubledConsonantIng.IsMatch(word) && IsKnown(word[..^4], tag, secondaryLookup))
         {
             stem = word[..^4];
         }
@@ -394,10 +409,10 @@ public sealed class EnglishLexicon
         {
             return null;
         }
-        return SuffixIng(Lookup(stem, tag, stress, ctx));
+        return SuffixIng(Lookup(stem, tag, stress, ctx, secondaryLookup));
     }
 
-    public string? GetWord(string word, string? tag, double? stress, TokenContext ctx)
+    public string? GetWord(string word, string? tag, double? stress, TokenContext ctx, Func<string, string?>? secondaryLookup = null)
     {
         string? special = GetSpecialCase(word, tag, stress, ctx);
         if (special != null) return special;
@@ -406,22 +421,29 @@ public sealed class EnglishLexicon
         if (word.Length > 1 && IsAlpha(word.Replace("'", "")) && word != wl &&
             (tag != "NNP" || word.Length > 7) && !InGolds(word) && !InSilvers(word) &&
             (word == word.ToUpperInvariant() || word[1..] == word[1..].ToLowerInvariant()) &&
-            (InGolds(wl) || InSilvers(wl) ||
-             StemS(wl, tag, stress, ctx) != null || StemEd(wl, tag, stress, ctx) != null || StemIng(wl, tag, stress, ctx) != null))
+            (InGolds(wl) || InSilvers(wl) || (secondaryLookup != null && secondaryLookup(wl) != null) ||
+             StemS(wl, tag, stress, ctx, secondaryLookup) != null ||
+             StemEd(wl, tag, stress, ctx, secondaryLookup) != null ||
+             StemIng(wl, tag, stress, ctx, secondaryLookup) != null))
         {
             word = wl;
         }
 
-        if (IsKnown(word, tag)) return Lookup(word, tag, stress, ctx);
-        if (word.EndsWith("s'", StringComparison.Ordinal) && IsKnown(word[..^2] + "'s", tag))
+        if (IsKnown(word, tag, secondaryLookup)) return Lookup(word, tag, stress, ctx, secondaryLookup);
+        if (word.EndsWith("s'", StringComparison.Ordinal))
         {
-            return Lookup(word[..^2] + "'s", tag, stress, ctx);
+            if (IsKnown(word[..^2] + "'s", tag, secondaryLookup))
+            {
+                return Lookup(word[..^2] + "'s", tag, stress, ctx, secondaryLookup);
+            }
+            string? pluralStemmed = StemS(word[..^1], tag, stress, ctx, secondaryLookup);
+            if (pluralStemmed != null) return pluralStemmed;
         }
-        if (word.EndsWith('\'') && IsKnown(word[..^1], tag)) return Lookup(word[..^1], tag, stress, ctx);
+        if (word.EndsWith('\'') && IsKnown(word[..^1], tag, secondaryLookup)) return Lookup(word[..^1], tag, stress, ctx, secondaryLookup);
 
-        return StemS(word, tag, stress, ctx)
-            ?? StemEd(word, tag, stress, ctx)
-            ?? StemIng(word, tag, stress ?? 0.5, ctx);
+        return StemS(word, tag, stress, ctx, secondaryLookup)
+            ?? StemEd(word, tag, stress, ctx, secondaryLookup)
+            ?? StemIng(word, tag, stress ?? 0.5, ctx, secondaryLookup);
     }
 
     // ------------------------------------------------------------------

@@ -8,6 +8,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -16,7 +17,7 @@ namespace Flama.G2P.Chinese;
 
 public class PhrasePinyinDictionary
 {
-    private readonly Dictionary<string, string[]> _phrases = new(StringComparer.OrdinalIgnoreCase)
+    private readonly Dictionary<string, string[]> _phrases = new(StringComparer.Ordinal)
     {
         // Common polyphones & established phrases
         { "银行", new[] { "yin2", "hang2" } },
@@ -33,9 +34,119 @@ public class PhrasePinyinDictionary
         { "放假", new[] { "fang4", "jia4" } },
         { "假期", new[] { "jia4", "qi1" } },
         { "长假", new[] { "chang2", "jia4" } },
+        { "了解", new[] { "liao3", "jie3" } },
+        { "理解", new[] { "li3", "jie3" } },
+        { "着急", new[] { "zhao2", "ji2" } },
+        { "睡着", new[] { "shui4", "zhao2" } },
+        { "看着", new[] { "kan4", "zhe5" } },
+        { "听着", new[] { "ting1", "zhe5" } },
+        { "走着", new[] { "zou3", "zhe5" } },
+        { "拿着", new[] { "na2", "zhe5" } },
+        { "笑着", new[] { "xiao4", "zhe5" } },
+        { "很长", new[] { "hen3", "chang2" } },
+        { "太长", new[] { "tai4", "chang2" } },
+        { "长大", new[] { "zhang3", "da4" } },
+        { "成长", new[] { "cheng2", "zhang3" } },
+        { "校长", new[] { "xiao4", "zhang3" } },
+        { "院长", new[] { "yuan4", "zhang3" } },
+        { "部长", new[] { "bu4", "zhang3" } },
+        { "长度", new[] { "chang2", "du4" } },
+        { "长期", new[] { "chang2", "qi1" } },
+        { "长江", new[] { "chang2", "jiang1" } },
+        { "长城", new[] { "chang2", "cheng2" } },
+        { "重复", new[] { "chong2", "fu4" } },
+        { "重新", new[] { "chong2", "xin1" } },
+        { "重担", new[] { "zhong4", "dan4" } },
+        { "重量", new[] { "zhong4", "liang4" } },
+        { "理发", new[] { "li3", "fa4" } },
+        { "白发", new[] { "bai2", "fa4" } },
+        { "发现", new[] { "fa1", "xian4" } },
+        { "发展", new[] { "fa1", "zhan3" } },
+        { "发生", new[] { "fa1", "sheng1" } },
+        { "还钱", new[] { "huan2", "qian2" } },
+        { "归还", new[] { "gui1", "huan2" } },
+        { "偿还", new[] { "chang2", "huan2" } },
+        { "还欠", new[] { "hai2", "qian4" } },
+        { "还有", new[] { "hai2", "you3" } },
+        { "还是", new[] { "hai2", "shi5" } },
+        { "乐器", new[] { "yue4", "qi4" } },
+        { "乐队", new[] { "yue4", "dui4" } },
+        { "乐曲", new[] { "yue4", "qu3" } },
+        { "睡觉", new[] { "shui4", "jiao4" } },
+        { "午觉", new[] { "wu3", "jiao4" } },
+        { "觉得", new[] { "jue2", "de5" } },
+        { "感觉", new[] { "gan3", "jue2" } },
+        { "视觉", new[] { "shi4", "jue2" } },
+        { "没收", new[] { "mo4", "shou1" } },
+        { "淹没", new[] { "yan1", "mo4" } },
+        { "没有", new[] { "mei2", "you3" } },
+        { "以为", new[] { "yi3", "wei2" } },
+        { "认为", new[] { "ren4", "wei2" } },
+        { "成为", new[] { "cheng2", "wei2" } },
+        { "作为", new[] { "zuo4", "wei2" } },
+        { "因为", new[] { "yin1", "wei4" } },
+        { "为了", new[] { "wei4", "le5" } },
+        { "为什么", new[] { "wei4", "shen2", "me5" } },
+        { "空调", new[] { "kong1", "tiao2" } },
+        { "调整", new[] { "tiao2", "zheng3" } },
+        { "调节", new[] { "tiao2", "jie2" } },
+        { "调查", new[] { "diao4", "cha2" } },
+        { "声调", new[] { "sheng1", "diao4" } },
+        { "语调", new[] { "yu3", "diao4" } },
+        { "数落", new[] { "shu3", "luo5" } },
+        { "数不清", new[] { "shu3", "bu5", "qing1" } },
+        { "数学", new[] { "shu4", "xue2" } },
+        { "数字", new[] { "shu4", "zi4" } },
+        { "数据", new[] { "shu4", "ju4" } },
+        { "数据分析", new[] { "shu4", "ju4", "fen1", "xi1" } },
+        { "教书", new[] { "jiao1", "shu1" } },
+        { "教课", new[] { "jiao1", "ke4" } },
+        { "教师", new[] { "jiao4", "shi1" } },
+        { "教授", new[] { "jiao4", "shou4" } },
+        { "教室", new[] { "jiao4", "shi4" } },
+        { "地球", new[] { "di4", "qiu2" } },
+        { "地图", new[] { "di4", "tu2" } },
+        { "地铁", new[] { "di4", "tie3" } },
+        { "地址", new[] { "di4", "zhi3" } },
+        { "地区", new[] { "di4", "qu1" } },
+        { "地位", new[] { "di4", "wei4" } },
+        { "土地", new[] { "tu3", "di4" } },
+        { "草地", new[] { "cao3", "di4" } },
+        { "目的地", new[] { "mu4", "di4", "di4" } },
+        { "目的", new[] { "mu4", "di4" } },
+        { "的确", new[] { "di2", "que4" } },
+        { "得到", new[] { "de2", "dao4" } },
+        { "获得", new[] { "huo4", "de2" } },
+        { "取得", new[] { "qu3", "de2" } },
+        { "赢得", new[] { "ying2", "de2" } },
+        { "心得", new[] { "xin1", "de2" } },
+        { "记得", new[] { "ji4", "de5" } },
+        { "懂得", new[] { "dong3", "de5" } },
+        { "值得", new[] { "zhi2", "de5" } },
+        { "舍得", new[] { "she3", "de5" } },
+        { "一点儿", new[] { "yi1", "dian3", "er5" } },
+        { "一会儿", new[] { "yi1", "hui4", "er5" } },
+        { "一块儿", new[] { "yi1", "kuai4", "er5" } },
+        { "小孩儿", new[] { "xiao3", "hai2", "er5" } },
+        { "老头儿", new[] { "lao3", "tou2", "er5" } },
+        { "好玩儿", new[] { "hao3", "wan2", "er5" } },
+        { "女儿", new[] { "nü3", "er2" } },
+        { "婴儿", new[] { "ying1", "er2" } },
+        { "儿童", new[] { "er2", "tong2" } },
+        { "少儿", new[] { "shao4", "er2" } },
+        { "幼儿", new[] { "you4", "er2" } },
+        { "孤儿", new[] { "gu1", "er2" } },
+        { "胎儿", new[] { "tai1", "er2" } },
+        { "总统", new[] { "zong3", "tong3" } },
+        { "选举", new[] { "xuan3", "ju3" } },
+        { "雨伞", new[] { "yu3", "san3" } },
+        { "孔子", new[] { "kong3", "zi3" } },
+        { "中子", new[] { "zhong1", "zi3" } },
+        { "电子", new[] { "dian4", "zi3" } },
+        { "干净", new[] { "gan1", "jing4" } },
 
         // Potential complements (V + 不 + C -> bu5)
-        { "得不到", new[] { "de5", "bu5", "dao4" } },
+        { "得不到", new[] { "de2", "bu5", "dao4" } },
         { "看不懂", new[] { "kan4", "bu5", "dong3" } },
         { "想不到", new[] { "xiang3", "bu5", "dao4" } },
         { "找不着", new[] { "zhao3", "bu5", "zhao2" } },
@@ -127,13 +238,34 @@ public class PhrasePinyinDictionary
         { "聊聊天", new[] { "liao2", "liao5", "tian1" } },
         { "聊聊天儿", new[] { "liao2", "liao5", "tian1", "er5" } },
         { "整理整理", new[] { "zheng3", "li3", "zheng3", "li5" } },
+        { "高高兴兴", new[] { "gao1", "gao1", "xing4", "xing4" } },
         { "合适", new[] { "he2", "shi4" } },
         { "解决", new[] { "jie3", "jue2" } },
         { "选择", new[] { "xuan3", "ze2" } }
     };
 
+    private readonly Dictionary<char, ulong> _firstCharLenMask = new();
+    private readonly Dictionary<string, double> _wordLogProbs = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _customPhrases = new(StringComparer.Ordinal);
+    private int _maxPhraseLen = 1;
+    private double _minLogProb = -15.0;
+
     public PhrasePinyinDictionary()
     {
+        foreach (string key in _phrases.Keys)
+        {
+            RegisterLengthMask(key);
+            _customPhrases.Add(key);
+        }
+    }
+
+    private void RegisterLengthMask(string phrase)
+    {
+        if (string.IsNullOrEmpty(phrase)) return;
+        int len = phrase.Length;
+        int bit = len <= 64 ? len - 1 : 63;
+        _firstCharLenMask[phrase[0]] = _firstCharLenMask.GetValueOrDefault(phrase[0]) | (1UL << bit);
+        if (len > _maxPhraseLen) _maxPhraseLen = len;
     }
 
     /// <summary>
@@ -146,11 +278,21 @@ public class PhrasePinyinDictionary
         {
             throw new ArgumentException("Phrase cannot be empty.", nameof(phrase));
         }
-        if (pinyins == null || pinyins.Length != phrase.Length)
+        int runeCount = CountRunes(phrase);
+        if (pinyins == null || pinyins.Length != runeCount)
         {
             throw new ArgumentException("Pinyin array length must match the phrase character count.", nameof(pinyins));
         }
         _phrases[phrase] = pinyins;
+        _customPhrases.Add(phrase);
+        RegisterLengthMask(phrase);
+    }
+
+    private static int CountRunes(string s)
+    {
+        int count = 0;
+        foreach (var _ in s.EnumerateRunes()) count++;
+        return count;
     }
 
     private static readonly Dictionary<char, (char Replacement, int Tone)> DiacriticMap = new()
@@ -160,8 +302,9 @@ public class PhrasePinyinDictionary
         { 'ī', ('i', 1) }, { 'í', ('i', 2) }, { 'ǐ', ('i', 3) }, { 'ì', ('i', 4) },
         { 'ō', ('o', 1) }, { 'ó', ('o', 2) }, { 'ǒ', ('o', 3) }, { 'ò', ('o', 4) },
         { 'ū', ('u', 1) }, { 'ú', ('u', 2) }, { 'ǔ', ('u', 3) }, { 'ù', ('u', 4) },
-        { 'ǖ', ('v', 1) }, { 'ǘ', ('v', 2) }, { 'ǚ', ('v', 3) }, { 'ǜ', ('v', 4) },
-        { 'ü', ('v', 5) },
+        { 'ǖ', ('ü', 1) }, { 'ǘ', ('ü', 2) }, { 'ǚ', ('ü', 3) }, { 'ǜ', ('ü', 4) },
+        { 'ü', ('ü', 5) },
+        { 'ế', ('ê', 2) }, { 'ề', ('ê', 4) }, { 'ê', ('ê', 5) },
         { 'ń', ('n', 2) }, { 'ň', ('n', 3) }, { 'ǹ', ('n', 4) },
         { 'ḿ', ('m', 2) }
     };
@@ -169,17 +312,33 @@ public class PhrasePinyinDictionary
     public static string NormalizePinyinWithToneNumber(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return raw;
-        raw = raw.Trim().ToLowerInvariant();
+        raw = raw.Trim().Normalize(NormalizationForm.FormC).ToLowerInvariant().Replace("u:", "ü").Replace('v', 'ü');
         if (char.IsDigit(raw[^1])) return raw;
 
         int tone = 5;
-        var sb = new StringBuilder();
+        var sb = new StringBuilder(raw.Length + 1);
         foreach (char c in raw)
         {
             if (DiacriticMap.TryGetValue(c, out var mapped))
             {
                 sb.Append(mapped.Replacement);
-                tone = mapped.Tone;
+                if (mapped.Tone != 5) tone = mapped.Tone;
+            }
+            else if (c == '\u0304')
+            {
+                tone = 1;
+            }
+            else if (c == '\u0301')
+            {
+                tone = 2;
+            }
+            else if (c == '\u030C')
+            {
+                tone = 3;
+            }
+            else if (c == '\u0300')
+            {
+                tone = 4;
             }
             else
             {
@@ -200,9 +359,11 @@ public class PhrasePinyinDictionary
         if (!File.Exists(filePath)) return 0;
 
         int loadedCount = 0;
-        foreach (string line in File.ReadLines(filePath, Encoding.UTF8))
+        foreach (string rawLine in File.ReadLines(filePath, Encoding.UTF8))
         {
-            if (string.IsNullOrWhiteSpace(line) || line.StartsWith("#")) continue;
+            int commentIdx = rawLine.IndexOf('#');
+            string line = commentIdx >= 0 ? rawLine[..commentIdx] : rawLine;
+            if (string.IsNullOrWhiteSpace(line)) continue;
 
             string phrase;
             string[] pinyins;
@@ -229,13 +390,15 @@ public class PhrasePinyinDictionary
                 pinyins = parts.Skip(1).ToArray();
             }
 
-            if (phrase.Length > 0 && pinyins.Length == phrase.Length)
+            int runeCount = CountRunes(phrase);
+            if (runeCount > 0 && pinyins.Length == runeCount)
             {
                 for (int k = 0; k < pinyins.Length; k++)
                 {
                     pinyins[k] = NormalizePinyinWithToneNumber(pinyins[k]);
                 }
                 _phrases[phrase] = pinyins;
+                RegisterLengthMask(phrase);
                 loadedCount++;
             }
         }
@@ -243,148 +406,266 @@ public class PhrasePinyinDictionary
         return loadedCount;
     }
 
+    /// <summary>
+    /// Loads word frequencies from a jieba-compatible dict.txt file (`word freq [pos]`)
+    /// to enable frequency-weighted dynamic programming segmentation.
+    /// </summary>
+    public int LoadJiebaFrequencies(string jiebaFilePath)
+    {
+        if (!File.Exists(jiebaFilePath)) return 0;
+
+        var rawFreqs = new Dictionary<string, double>(StringComparer.Ordinal);
+        double totalFreq = 0.0;
+
+        foreach (string rawLine in File.ReadLines(jiebaFilePath, Encoding.UTF8))
+        {
+            if (string.IsNullOrWhiteSpace(rawLine) || rawLine.StartsWith("#", StringComparison.Ordinal)) continue;
+            var parts = rawLine.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2) continue;
+            if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double freq) || freq <= 0)
+            {
+                continue;
+            }
+
+            string word = parts[0];
+            if (!rawFreqs.TryGetValue(word, out double existing) || freq > existing)
+            {
+                rawFreqs[word] = freq;
+            }
+            totalFreq += freq;
+        }
+
+        if (rawFreqs.Count == 0 || totalFreq <= 0) return 0;
+
+        _wordLogProbs.Clear();
+        double logTotal = Math.Log(totalFreq);
+        _minLogProb = Math.Log(1.0) - logTotal;
+
+        foreach (var (word, freq) in rawFreqs)
+        {
+            _wordLogProbs[word] = Math.Log(Math.Max(freq, 1.0)) - logTotal;
+            RegisterLengthMask(word);
+        }
+
+        return _wordLogProbs.Count;
+    }
+
     public int Count => _phrases.Count;
 
+    public bool ContainsExact(string phrase) => _phrases.ContainsKey(phrase);
+
     /// <summary>
-    /// Processes Chinese text segments using longest-phrase match resolution,
+    /// Processes Chinese text segments using word segmentation and phrase match resolution,
     /// falling back to the single character dictionary.
     /// </summary>
     public List<string> SegmentAndGetPinyin(string text, PinyinDictionary singleCharDict)
     {
         var result = new List<string>();
-        int i = 0;
-        while (i < text.Length)
+        foreach (var (_, pinyins) in SegmentWithWords(text, singleCharDict))
         {
-            string? matchedPhrase = null;
-            string[]? matchedPinyins = null;
-            int maxLen = 0;
-
-            foreach (var kvp in _phrases)
-            {
-                string phrase = kvp.Key;
-                if (i + phrase.Length <= text.Length)
-                {
-                    bool match = true;
-                    for (int k = 0; k < phrase.Length; k++)
-                    {
-                        if (text[i + k] != phrase[k])
-                        {
-                            match = false;
-                            break;
-                        }
-                    }
-
-                    if (match && phrase.Length > maxLen)
-                    {
-                        maxLen = phrase.Length;
-                        matchedPhrase = phrase;
-                        matchedPinyins = kvp.Value;
-                    }
-                }
-            }
-
-            if (matchedPhrase != null && matchedPinyins != null)
-            {
-                result.AddRange(matchedPinyins);
-                i += maxLen;
-            }
-            else
-            {
-                char c = text[i];
-                string? py = singleCharDict.GetPinyin(c);
-                if (py != null)
-                {
-                    result.Add(py);
-                }
-                else
-                {
-                    result.Add(c.ToString());
-                }
-                i++;
-            }
+            result.AddRange(pinyins);
         }
         return result;
     }
 
     /// <summary>
-    /// Processes Chinese text segments using longest-phrase match resolution,
-    /// grouping syllables into words (like misaki's word-level tokenization).
+    /// Processes Chinese text segments into word-level pinyin groups.
     /// </summary>
     public List<List<string>> SegmentAndGetWordPinyin(string text, PinyinDictionary singleCharDict)
     {
-        var result = new List<List<string>>();
+        var groups = SegmentWithWords(text, singleCharDict);
+        var result = new List<List<string>>(groups.Count);
+        foreach (var (_, pinyins) in groups)
+        {
+            result.Add(pinyins);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Segments Chinese text into (WordText, WordPinyins) pairs using jieba frequency-weighted DP
+    /// when available, or O(N * MaxLen) prefix-masked longest match otherwise.
+    /// Leaves citation tones intact on AA reduplications so ToneSandhi owns neutralization.
+    /// </summary>
+    public List<(string Word, List<string> Pinyins)> SegmentWithWords(string text, PinyinDictionary singleCharDict)
+    {
+        if (string.IsNullOrEmpty(text)) return new List<(string, List<string>)>();
+
+        if (_wordLogProbs.Count > 0)
+        {
+            return SegmentWithJiebaDp(text, singleCharDict);
+        }
+
+        return SegmentGreedyMasked(text, singleCharDict);
+    }
+
+    private List<(string Word, List<string> Pinyins)> SegmentGreedyMasked(string text, PinyinDictionary singleCharDict)
+    {
+        var result = new List<(string, List<string>)>();
         int i = 0;
         while (i < text.Length)
         {
-            string? matchedPhrase = null;
-            string[]? matchedPinyins = null;
-            int maxLen = 0;
-
-            foreach (var kvp in _phrases)
+            if (TryFindLongestPhrase(text, i, text.Length, out string? matchedPhrase, out string[]? matchedPinyins))
             {
-                string phrase = kvp.Key;
-                if (i + phrase.Length <= text.Length)
+                result.Add((matchedPhrase!, new List<string>(matchedPinyins!)));
+                i += matchedPhrase!.Length;
+                continue;
+            }
+
+            if (i + 1 < text.Length && !char.IsSurrogate(text[i]) && text[i] == text[i + 1])
+            {
+                string word = text.Substring(i, 2);
+                string py = singleCharDict.GetPinyin(text[i]) ?? text[i].ToString();
+                result.Add((word, new List<string> { py, py }));
+                i += 2;
+                continue;
+            }
+
+            int charLen = StepUtf16Length(text, i);
+            string ch = text.Substring(i, charLen);
+            string singlePy = charLen == 1 ? (singleCharDict.GetPinyin(text[i]) ?? ch) : ch;
+            result.Add((ch, new List<string> { singlePy }));
+            i += charLen;
+        }
+        return result;
+    }
+
+    private List<(string Word, List<string> Pinyins)> SegmentWithJiebaDp(string text, PinyinDictionary singleCharDict)
+    {
+        int n = text.Length;
+        var routeScore = new double[n + 1];
+        var routeEnd = new int[n + 1];
+        routeScore[n] = 0.0;
+        routeEnd[n] = n;
+
+        double customWordFallbackScore = Math.Max(_minLogProb + 0.5, -13.5);
+
+        for (int i = n - 1; i >= 0; i--)
+        {
+            int charStep = StepUtf16Length(text, i);
+            int defaultNext = i + charStep;
+            double bestScore = _minLogProb + routeScore[defaultNext];
+            int bestEnd = defaultNext;
+
+            if (_firstCharLenMask.TryGetValue(text[i], out ulong mask))
+            {
+                int maxTry = Math.Min(_maxPhraseLen, n - i);
+                for (int len = charStep; len <= maxTry; len++)
                 {
-                    bool match = true;
-                    for (int k = 0; k < phrase.Length; k++)
+                    int bit = len <= 64 ? len - 1 : 63;
+                    if ((mask & (1UL << bit)) == 0) continue;
+
+                    // Do not split mid-surrogate pair
+                    if (i + len < n && char.IsLowSurrogate(text[i + len])) continue;
+
+                    string candidate = text.Substring(i, len);
+                    double wordScore;
+                    if (_wordLogProbs.TryGetValue(candidate, out double lp))
                     {
-                        if (text[i + k] != phrase[k])
-                        {
-                            match = false;
-                            break;
-                        }
+                        wordScore = lp;
+                    }
+                    else if (_customPhrases.Contains(candidate))
+                    {
+                        wordScore = customWordFallbackScore;
+                    }
+                    else if (_phrases.ContainsKey(candidate))
+                    {
+                        wordScore = _minLogProb + 0.5;
+                    }
+                    else
+                    {
+                        continue;
                     }
 
-                    if (match && phrase.Length > maxLen)
+                    double total = wordScore + routeScore[i + len];
+                    if (total > bestScore)
                     {
-                        maxLen = phrase.Length;
-                        matchedPhrase = phrase;
-                        matchedPinyins = kvp.Value;
+                        bestScore = total;
+                        bestEnd = i + len;
                     }
                 }
             }
 
-            if (matchedPhrase != null && matchedPinyins != null)
+            routeScore[i] = bestScore;
+            routeEnd[i] = bestEnd;
+        }
+
+        var result = new List<(string, List<string>)>();
+        int pos = 0;
+        while (pos < n)
+        {
+            int end = routeEnd[pos];
+            string word = text[pos..end];
+            var pinyins = ResolveWordPinyins(word, singleCharDict);
+            result.Add((word, pinyins));
+            pos = end;
+        }
+
+        return result;
+    }
+
+    private List<string> ResolveWordPinyins(string word, PinyinDictionary singleCharDict)
+    {
+        if (_phrases.TryGetValue(word, out string[]? exact))
+        {
+            return new List<string>(exact);
+        }
+
+        var pinyins = new List<string>(word.Length);
+        int i = 0;
+        while (i < word.Length)
+        {
+            if (TryFindLongestPhrase(word, i, word.Length, out string? subPhrase, out string[]? subPinyins))
             {
-                result.Add(new List<string>(matchedPinyins));
-                i += maxLen;
+                pinyins.AddRange(subPinyins!);
+                i += subPhrase!.Length;
             }
             else
             {
-                // Check if next character is identical (reduplication like 看看, 听听, 聊聊)
-                if (i + 1 < text.Length && text[i] == text[i + 1])
-                {
-                    char c = text[i];
-                    string? py = singleCharDict.GetPinyin(c);
-                    if (py != null)
-                    {
-                        // Reduplication: second syllable becomes neutral tone 5
-                        string py1 = py;
-                        string py2 = py.Length > 1 && char.IsDigit(py[^1]) ? py[..^1] + "5" : py + "5";
-                        result.Add(new List<string> { py1, py2 });
-                    }
-                    else
-                    {
-                        result.Add(new List<string> { c.ToString(), text[i + 1].ToString() });
-                    }
-                    i += 2;
-                }
-                else
-                {
-                    char c = text[i];
-                    string? py = singleCharDict.GetPinyin(c);
-                    if (py != null)
-                    {
-                        result.Add(new List<string> { py });
-                    }
-                    else
-                    {
-                        result.Add(new List<string> { c.ToString() });
-                    }
-                    i++;
-                }
+                int charLen = StepUtf16Length(word, i);
+                string py = charLen == 1 ? (singleCharDict.GetPinyin(word[i]) ?? word[i].ToString()) : word.Substring(i, charLen);
+                pinyins.Add(py);
+                i += charLen;
             }
         }
-        return result;
+        return pinyins;
+    }
+
+    private bool TryFindLongestPhrase(string text, int start, int limit, out string? matchedPhrase, out string[]? matchedPinyins)
+    {
+        matchedPhrase = null;
+        matchedPinyins = null;
+
+        if (!_firstCharLenMask.TryGetValue(text[start], out ulong mask))
+        {
+            return false;
+        }
+
+        int maxTry = Math.Min(_maxPhraseLen, limit - start);
+        for (int len = maxTry; len >= 1; len--)
+        {
+            int bit = len <= 64 ? len - 1 : 63;
+            if ((mask & (1UL << bit)) == 0) continue;
+            if (start + len < limit && char.IsLowSurrogate(text[start + len])) continue;
+
+            string candidate = text.Substring(start, len);
+            if (_phrases.TryGetValue(candidate, out string[]? pinyins))
+            {
+                matchedPhrase = candidate;
+                matchedPinyins = pinyins;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int StepUtf16Length(string text, int index)
+    {
+        if (index + 1 < text.Length && char.IsHighSurrogate(text[index]) && char.IsLowSurrogate(text[index + 1]))
+        {
+            return 2;
+        }
+        return 1;
     }
 }

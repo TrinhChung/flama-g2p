@@ -82,12 +82,14 @@ public sealed class NeuralG2P
 
     /// <summary>
     /// Predicts ARPAbet phonemes (with stress digits) for one word.
-    /// Non a-z characters are ignored; returns an empty array for words without letters.
+    /// Diacritics on Latin letters are decomposed; remaining non a-z characters are ignored.
     /// </summary>
     public string[] Predict(string word)
     {
-        var letters = new List<int>(word.Length + 1);
-        foreach (char ch in word.ToLowerInvariant())
+        if (string.IsNullOrEmpty(word)) return Array.Empty<string>();
+        string decomposed = word.Normalize(NormalizationForm.FormD).ToLowerInvariant();
+        var letters = new List<int>(decomposed.Length + 1);
+        foreach (char ch in decomposed)
         {
             if (ch >= 'a' && ch <= 'z') letters.Add(ch - 'a' + 3);
         }
@@ -115,7 +117,16 @@ public sealed class NeuralG2P
                 if (logits[k] > logits[best]) best = k;
             }
             if (best == EndPhoneme) break;
-            if (best > EndPhoneme) result.Add(Phonemes[best]);
+            if (best > EndPhoneme)
+            {
+                string ph = Phonemes[best];
+                result.Add(ph);
+                int n = result.Count;
+                if (n >= 4 && result[n - 2] == ph && result[n - 3] == ph && result[n - 4] == ph)
+                {
+                    break;
+                }
+            }
             prev = best;
         }
         return result.ToArray();

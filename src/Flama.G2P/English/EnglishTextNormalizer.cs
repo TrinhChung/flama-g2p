@@ -47,8 +47,8 @@ public static class EnglishTextNormalizer
     /// <summary>Titles that always precede a name: the period is dropped, never read as a pause.</summary>
     private static readonly Dictionary<string, string> TitleAbbreviations = new(StringComparer.Ordinal)
     {
-        { "Mr", "Mr" }, { "Mrs", "Mrs" }, { "Ms", "Miz" }, { "Dr", "Dr" }, { "Prof", "Professor" },
-        { "St", "Saint" }, { "Mt", "Mount" }, { "Gen", "General" }, { "Sgt", "Sergeant" }, { "Capt", "Captain" }
+        { "Mr", "Mr" }, { "Mrs", "Mrs" }, { "Ms", "Ms" }, { "Dr", "Dr" }, { "Prof", "Professor" },
+        { "Mt", "Mount" }, { "Gen", "General" }, { "Sgt", "Sergeant" }, { "Capt", "Captain" }
     };
 
     /// <summary>Abbreviations that may end a sentence: the period is kept only at the end of a line.</summary>
@@ -62,12 +62,20 @@ public static class EnglishTextNormalizer
     {
         ("km/h", "kilometer per hour", "kilometers per hour"),
         ("mph", "mile per hour", "miles per hour"),
+        ("Gbps", "gigabit per second", "gigabits per second"),
+        ("Mbps", "megabit per second", "megabits per second"),
+        ("kbps", "kilobit per second", "kilobits per second"),
         ("kg", "kilogram", "kilograms"),
         ("mg", "milligram", "milligrams"),
         ("km", "kilometer", "kilometers"),
         ("cm", "centimeter", "centimeters"),
         ("mm", "millimeter", "millimeters"),
         ("ml", "milliliter", "milliliters"),
+        ("ms", "millisecond", "milliseconds"),
+        ("lbs", "pound", "pounds"),
+        ("lb", "pound", "pounds"),
+        ("ft", "foot", "feet"),
+        ("oz", "ounce", "ounces"),
         ("°C", "degree Celsius", "degrees Celsius"),
         ("°F", "degree Fahrenheit", "degrees Fahrenheit"),
         ("°", "degree", "degrees"),
@@ -83,7 +91,7 @@ public static class EnglishTextNormalizer
     };
 
     private static readonly Regex UnitRegex = new(
-        @"(?<![\w.])(-?\d+(?:\.\d+)?)\s*(" + string.Join("|", Units.Select(u => Regex.Escape(u.Pattern))) + @")(?![A-Za-z])",
+        @"(?<![\w.])(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(" + string.Join("|", Units.Select(u => Regex.Escape(u.Pattern))) + @")(?![A-Za-z])",
         RegexOptions.Compiled);
 
     public static string Normalize(string text)
@@ -95,7 +103,8 @@ public static class EnglishTextNormalizer
 
         // Symbols
         text = Regex.Replace(text, @"#(?=\d)", "number ");
-        text = Regex.Replace(text, @"\s*%", " percent ");
+        text = Regex.Replace(text, @"\s*%(?=\w)", " percent ");
+        text = Regex.Replace(text, @"\s*%", " percent");
         text = Regex.Replace(text, @"\s*&\s*", " and ");
         text = Regex.Replace(text, @"\s*\+\s*", " plus ");
         text = Regex.Replace(text, @"(?<=\w)\s*@\s*(?=\w)", " at ");
@@ -104,14 +113,33 @@ public static class EnglishTextNormalizer
         text = NormalizeDates(text);
         text = NormalizeTimes(text);
         text = NormalizeUnits(text);
+        text = NormalizePhoneNumbers(text);
+        text = NormalizeFractions(text);
 
         // "2" between single capitals reads as "to" (B2B, P2P, G2P), as in misaki; H2O stays a number.
         text = Regex.Replace(text, @"(?<![A-Za-z])([A-Z])2([A-Z])(?![A-Za-z])", m =>
             m.Value is "H2O" or "H2S" ? m.Value : $"{m.Groups[1].Value} to {m.Groups[2].Value}");
 
-        // Split digits glued to letters so they are not dropped (3D, mp3, 4K, v1.5),
-        // keeping ordinal and decade suffixes attached (4th, 1990s).
-        text = Regex.Replace(text, @"(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])(?!(?:st|nd|rd|th|s)\b)", " ");
+        // Split digits glued to letters so they are not dropped (3D, mp3, 4K, v1.5, iPhone 5s),
+        // keeping ordinal and decade suffixes attached (4th, 1990s, 80s).
+        text = Regex.Replace(text, @"(?<=[A-Za-z])(?=\d)", " ");
+        text = Regex.Replace(text, @"(?<![\w.])(\d+)([A-Za-z]+)\b", m =>
+        {
+            string digits = m.Groups[1].Value;
+            string suffix = m.Groups[2].Value;
+            if (suffix.Equals("st", StringComparison.OrdinalIgnoreCase) ||
+                suffix.Equals("nd", StringComparison.OrdinalIgnoreCase) ||
+                suffix.Equals("rd", StringComparison.OrdinalIgnoreCase) ||
+                suffix.Equals("th", StringComparison.OrdinalIgnoreCase))
+            {
+                return m.Value;
+            }
+            if (suffix.Equals("s", StringComparison.OrdinalIgnoreCase) && IsDecadeDigits(digits))
+            {
+                return m.Value;
+            }
+            return $"{digits} {suffix}";
+        });
 
         // Grouped numbers with optional decimals: 1,000,000 / 1,234.5
         text = Regex.Replace(text, @"(?<![\w.,])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w,]|\.\d)", m =>
@@ -139,10 +167,10 @@ public static class EnglishTextNormalizer
         text = Regex.Replace(text, @"(?<![\w.])(1[0-9]{3}|20[0-9]{2})(?!\w|\.\d)", m =>
             YearToWords(int.Parse(m.Value, CultureInfo.InvariantCulture)));
 
-        // Remaining integers, including negatives
+        // Remaining integers, including negatives and leading-zero digit strings (e.g. 007)
         text = Regex.Replace(text, @"(?<![\w.])-?\d+(?![\w]|\.\d)", m =>
-            long.TryParse(m.Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long val)
-                ? NumberToWords(val)
+            m.Value.StartsWith('-')
+                ? "minus " + DigitsOrNumber(m.Value[1..])
                 : DigitsOrNumber(m.Value));
 
         text = Regex.Replace(text, @"[ \t ]+", " ");
@@ -151,17 +179,42 @@ public static class EnglishTextNormalizer
         return text;
     }
 
+    private static bool IsDecadeDigits(string digits)
+    {
+        if (digits.Length == 2)
+        {
+            return digits[0] >= '1' && digits[0] <= '9' && digits[1] == '0';
+        }
+        if (digits.Length == 4)
+        {
+            return (digits[0] == '1' || digits.StartsWith("20", StringComparison.Ordinal)) && digits[3] == '0';
+        }
+        return false;
+    }
+
     private static string NormalizeCharacters(string text)
     {
         text = text.Replace(' ', ' ')
+                   .Replace('−', '-')
                    .Replace('‘', '\'').Replace('’', '\'').Replace('`', '\'')
                    .Replace('«', '“').Replace('»', '”')
+                   .Replace("--", " — ")
                    .Replace("—", " — ")
                    .Replace("―", " — ");
 
         // En dash: a range between numbers reads "to", elsewhere it is a pause.
         text = Regex.Replace(text, @"(?<=\d)\s*–\s*(?=\d)", " to ");
         text = text.Replace("–", " — ");
+
+        // Preserve heterographic French loanwords (résumé vs resume, rosé vs rose) across diacritic stripping.
+        text = Regex.Replace(text, @"\b([Rr])[eé]sum[eé](s?)\b", m =>
+            m.Value.IndexOf('é') >= 0 || m.Value.IndexOf('É') >= 0
+                ? $"__FLAMA_RESUME{m.Groups[2].Value}__"
+                : m.Value);
+        text = Regex.Replace(text, @"\b([Rr])os[eé](s?)\b", m =>
+            m.Value.IndexOf('é') >= 0 || m.Value.IndexOf('É') >= 0
+                ? $"__FLAMA_ROSE{m.Groups[2].Value}__"
+                : m.Value);
 
         // Strip diacritics on Latin letters (café -> cafe, naïve -> naive); misaki's lexicon is ASCII.
         string decomposed = text.Normalize(NormalizationForm.FormD);
@@ -176,20 +229,30 @@ public static class EnglishTextNormalizer
             }
             sb.Append(c);
         }
-        return sb.ToString().Normalize(NormalizationForm.FormC);
+        string normalized = sb.ToString().Normalize(NormalizationForm.FormC);
+        return normalized
+            .Replace("__FLAMA_RESUME__", "résumé")
+            .Replace("__FLAMA_RESUMEs__", "résumés")
+            .Replace("__FLAMA_ROSE__", "rosé")
+            .Replace("__FLAMA_ROSEs__", "rosés");
     }
 
     private static string NormalizeAbbreviations(string text)
     {
         text = Regex.Replace(text, @"\be\.g\.(?=\s|,|$)", "for example", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"\bi\.e\.(?=\s|,|$)", "that is", RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"\bvs\.?(?=\s)", "versus", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"\b(?:[Vv][Ss]\.|[Vv]s)(?=\s)", "versus");
         text = Regex.Replace(text, @"\bNo\.\s*(?=\d)", "number ");
+
+        // Street abbreviation ("Main St.", "5th St.,", "Main St. is") vs Saint ("St. Louis")
+        text = Regex.Replace(text, @"(?<=\b(?:[A-Z][A-Za-z0-9]*|\d+(?:st|nd|rd|th))\s+)St\.(?=[,;:\)\]]|([ \t]*)(\r?\n|$)|\s+[a-z])", m =>
+            m.Groups[2].Success ? "Street." : "Street");
+        text = Regex.Replace(text, @"\bSt\.(?=\s+[A-Z])", "Saint");
 
         text = Regex.Replace(text, @"\b([A-Z][a-z]{1,3})\.(?=\s+\S)", m =>
             TitleAbbreviations.TryGetValue(m.Groups[1].Value, out string? title) ? title : m.Value);
 
-        text = Regex.Replace(text, @"\b([A-Za-z]{2,6})\.(?=([ \t]*)(\r?\n|$)|\s)", m =>
+        text = Regex.Replace(text, @"\b([A-Za-z]{2,6})\.(?=[,;:\)\]]|([ \t]*)(\r?\n|$)|\s)", m =>
         {
             if (!TrailingAbbreviations.TryGetValue(m.Groups[1].Value, out string? word)) return m.Value;
             return m.Groups[3].Success ? word + "." : word;
@@ -199,12 +262,26 @@ public static class EnglishTextNormalizer
 
     private static string NormalizeCurrencies(string text)
     {
-        // $3.5 million -> three point five million dollars
-        text = Regex.Replace(text, @"([$£€¥])\s*(\d+(?:\.\d+)?)\s*(thousand|million|billion|trillion)\b", m =>
+        // $1,500 million / $3.5 million -> ... million dollars
+        text = Regex.Replace(text, @"([$£€¥])\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(thousand|million|billion|trillion)\b", m =>
         {
             var (_, plural, _, _) = CurrencyNames(m.Groups[1].Value);
-            return $"{DecimalToWords(m.Groups[2].Value)} {m.Groups[3].Value} {plural}";
+            return $"{DecimalToWords(m.Groups[2].Value.Replace(",", ""))} {m.Groups[3].Value} {plural}";
         }, RegexOptions.IgnoreCase);
+
+        // $5k / $2.5M / €1B -> five thousand dollars
+        text = Regex.Replace(text, @"([$£€¥])\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)([kKmMbB])\b", m =>
+        {
+            var (_, plural, _, _) = CurrencyNames(m.Groups[1].Value);
+            string scale = char.ToLowerInvariant(m.Groups[3].Value[0]) switch
+            {
+                'k' => "thousand",
+                'm' => "million",
+                'b' => "billion",
+                _ => ""
+            };
+            return $"{DecimalToWords(m.Groups[2].Value.Replace(",", ""))} {scale} {plural}";
+        });
 
         return Regex.Replace(text, @"([$£€¥])\s*(\d+(?:,\d{3})*(?:\.\d+)?)", m =>
         {
@@ -214,9 +291,23 @@ public static class EnglishTextNormalizer
                 return m.Value;
             }
 
+            var (majorSingular, majorPlural, minorSingular, minorPlural) = CurrencyNames(m.Groups[1].Value);
+            int dotIdx = numStr.IndexOf('.');
+            string decStr = dotIdx >= 0 ? numStr[(dotIdx + 1)..] : "";
+
+            // For minor-less currencies (¥100.50) or >2 decimal places ($1.999), read as decimal + major currency
+            if (dotIdx >= 0 && (string.IsNullOrEmpty(minorSingular) || decStr.Length > 2))
+            {
+                return $"{DecimalToWords(numStr)} {majorPlural}";
+            }
+
             long major = (long)decimal.Floor(amount);
             int minor = (int)decimal.Round((amount - major) * 100);
-            var (majorSingular, majorPlural, minorSingular, minorPlural) = CurrencyNames(m.Groups[1].Value);
+            if (minor >= 100)
+            {
+                major += minor / 100;
+                minor %= 100;
+            }
 
             var sb = new StringBuilder();
             if (major > 0 || minor == 0 || string.IsNullOrEmpty(minorSingular))
@@ -247,21 +338,49 @@ public static class EnglishTextNormalizer
 
     private static string NormalizeTimes(string text)
     {
+        // HH:mm:ss (e.g. 12:30:45)
+        text = Regex.Replace(text, @"(?<![\w:.])([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)(?!\w|:\d|\.\d)", m =>
+        {
+            string hour = NumberToWords(long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
+            int minVal = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+            int secVal = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+            string minutes = minVal == 0 ? "oh zero" : MinutesToWords(minVal, allowOClock: false);
+            string secUnit = secVal == 1 ? "second" : "seconds";
+            return $"{hour} {minutes} and {NumberToWords(secVal)} {secUnit}";
+        });
+
         // 10:30 pm / 7am / 7 a.m.
-        text = Regex.Replace(text, @"(?<![\w:.])([01]?\d|2[0-3])(?::([0-5]\d))?\s*([AaPp])\.?\s?[Mm]\.?(?![A-Za-z])", m =>
+        text = Regex.Replace(text, @"(?<![\w:.])([01]?\d|2[0-3])(?::([0-5]\d))?\s*(?:([AaPp])\.\s*[Mm]\.(?=[,;:\s\r\n]|$)|([AaPp])\s*[Mm]\b)", m =>
         {
             string hour = NumberToWords(long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
             string minutes = m.Groups[2].Success ? MinutesToWords(int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), allowOClock: false) : "";
-            // Dotted form is spelled out by the lexicon ("A.M." -> ˌAˈɛm) instead of reading "a" / "am".
-            string suffix = char.ToUpperInvariant(m.Groups[3].Value[0]) + ".M.";
+            bool dotted = m.Groups[3].Success;
+            char ampm = char.ToUpperInvariant((dotted ? m.Groups[3].Value : m.Groups[4].Value)[0]);
+            string suffix = $"{ampm}M";
+
+            if (dotted)
+            {
+                int afterIdx = m.Index + m.Length;
+                if (afterIdx >= text.Length || Regex.IsMatch(text[afterIdx..], @"^\s+[A-Z]"))
+                {
+                    suffix += ".";
+                }
+            }
+
             return string.Join(" ", new[] { hour, minutes, suffix }.Where(s => s.Length > 0));
         });
 
-        // 14:30, 9:05, 3:00
+        // 14:30, 9:05, 14:00, 3:00
         return Regex.Replace(text, @"(?<![\w:.])([01]?\d|2[0-3]):([0-5]\d)(?!\w|:\d|\.\d)", m =>
         {
-            string hour = NumberToWords(long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
-            string minutes = MinutesToWords(int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), allowOClock: true);
+            int hVal = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            int mVal = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+            string hour = NumberToWords(hVal);
+            if (mVal == 0 && (hVal == 0 || hVal >= 13))
+            {
+                return $"{hour} hundred";
+            }
+            string minutes = MinutesToWords(mVal, allowOClock: true);
             return $"{hour} {minutes}";
         });
     }
@@ -272,16 +391,70 @@ public static class EnglishTextNormalizer
         "July", "August", "September", "October", "November", "December"
     };
 
-    /// <summary>ISO dates: 2024-01-15 -> January fifteenth, twenty twenty-four.</summary>
+    /// <summary>ISO & US slash dates: 2024-01-15 / 01/15/2024 -> January fifteenth, twenty twenty-four.</summary>
     private static string NormalizeDates(string text)
     {
-        return Regex.Replace(text, @"(?<![\w.-])(1[0-9]{3}|20[0-9]{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\w-])", m =>
+        text = Regex.Replace(text, @"(?<![\w.-])(1[0-9]{3}|20[0-9]{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\w-])", m =>
         {
             int year = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
             int month = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
             int day = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
             return $"{Months[month - 1]} {NumberToOrdinal(day)}, {YearToWords(year)}";
         });
+
+        return Regex.Replace(text, @"(?<![\w/-])(0?[1-9]|1[0-2])/(0?[1-9]|[12]\d|3[01])/(1[0-9]{3}|20[0-9]{2})(?![\w/-])", m =>
+        {
+            int month = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            int day = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+            int year = int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+            return $"{Months[month - 1]} {NumberToOrdinal(day)}, {YearToWords(year)}";
+        });
+    }
+
+    private static string NormalizePhoneNumbers(string text)
+    {
+        // 10-digit North American phone numbers: 555-123-4567, (555) 123-4567, +1-555-123-4567
+        text = Regex.Replace(text, @"(?<![\w.-])(?:\+?1[-.\s])?\(?(\d{3})\)?[-.\s](\d{3})-(\d{4})(?![\w.-])", m =>
+            $"{DigitsToWords(m.Groups[1].Value)}, {DigitsToWords(m.Groups[2].Value)}, {DigitsToWords(m.Groups[3].Value)}");
+
+        // 7-digit local phone numbers: 555-1234
+        return Regex.Replace(text, @"(?<![\w.-])([2-9]\d{2})-(\d{4})(?![\w.-])", m =>
+            $"{DigitsToWords(m.Groups[1].Value)}, {DigitsToWords(m.Groups[2].Value)}");
+    }
+
+    private static string DigitsToWords(string digits) =>
+        string.Join(" ", digits.Where(char.IsDigit).Select(c => Ones[c - '0']));
+
+    private static string NormalizeFractions(string text)
+    {
+        // Mixed fractions: 1 1/2 -> one and one half
+        text = Regex.Replace(text, @"(?<![\w/.])(-?\d+)\s+(\d+)/([1-9]\d*)(?![\w/.])", m =>
+        {
+            long whole = long.Parse(m.Groups[1].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            long num = long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+            long den = long.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+            return $"{NumberToWords(whole)} and {FormatFraction(num, den)}";
+        });
+
+        return Regex.Replace(text, @"(?<![\w/.])(-?\d+)/([1-9]\d*)(?![\w/.])", m =>
+        {
+            long num = long.Parse(m.Groups[1].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            long den = long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+            return FormatFraction(num, den);
+        });
+    }
+
+    private static string FormatFraction(long numerator, long denominator)
+    {
+        string numWords = NumberToWords(numerator);
+        bool plural = Math.Abs(numerator) != 1;
+        string denWords = denominator switch
+        {
+            2 => plural ? "halves" : "half",
+            4 => plural ? "quarters" : "quarter",
+            _ => NumberToOrdinal(denominator) + (plural ? "s" : "")
+        };
+        return $"{numWords} {denWords}";
     }
 
     private static string MinutesToWords(int minutes, bool allowOClock)
@@ -297,8 +470,9 @@ public static class EnglishTextNormalizer
         {
             string unit = m.Groups[2].Value;
             var entry = Units.First(u => u.Pattern == unit);
-            bool singular = m.Groups[1].Value is "1" or "-1";
-            return $"{m.Groups[1].Value} {(singular ? entry.Singular : entry.Plural)}";
+            string cleanNum = m.Groups[1].Value.Replace(",", "");
+            bool singular = cleanNum is "1" or "-1";
+            return $"{DecimalToWords(cleanNum)} {(singular ? entry.Singular : entry.Plural)}";
         });
     }
 

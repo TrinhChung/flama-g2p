@@ -39,7 +39,7 @@ public static class ArpabetToIpa
 
     private static readonly Dictionary<string, string> GbVowels = new(StringComparer.Ordinal)
     {
-        { "AA", "ɑː" }, { "AE", "a" }, { "AO", "ɔː" }, { "AW", "W" }, { "AY", "I" },
+        { "AE", "a" }, { "AO", "ɔː" }, { "AW", "W" }, { "AY", "I" },
         { "EH", "ɛ" }, { "EY", "A" }, { "IY", "i" }, { "OW", "Q" }, { "OY", "Y" },
         { "UH", "ʊ" }, { "UW", "u" }
     };
@@ -47,7 +47,7 @@ public static class ArpabetToIpa
     /// <summary>British vowels before a dropped (non-prevocalic) r.</summary>
     private static readonly Dictionary<string, string> GbRColored = new(StringComparer.Ordinal)
     {
-        { "AA", "ɑː" }, { "AO", "ɔː" }, { "EH", "ɛː" }, { "IH", "ɪə" }, { "IY", "ɪə" },
+        { "AA", "ɑː" }, { "AO", "ɔː" }, { "OW", "ɔː" }, { "EH", "ɛː" }, { "IH", "ɪə" }, { "IY", "ɪə" },
         { "UH", "ʊə" }, { "UW", "ʊə" }, { "AY", "Iə" }, { "AW", "Wə" }
     };
 
@@ -138,10 +138,11 @@ public static class ArpabetToIpa
                     {
                         v = "ᵊ";
                     }
-                    else if (s.Stress == 0 && i > 0 && i + 2 == segs.Count && next?.Base == "N" &&
+                    else if (s.Stress == 0 && i > 0 && next?.Base == "N" &&
+                             (i + 2 == segs.Count || (i + 3 == segs.Count && segs[i + 2].Base is "Z" or "S")) &&
                              segs[i - 1].Base == "T" && sb.Length > 0 && sb[^1] == 'ɾ')
                     {
-                        // Final "-ton" after a vowel: glottal t + syllabic n ("button").
+                        // Final "-ton" / "-tons" after a vowel: glottal t + syllabic n ("button", "buttons").
                         sb[^1] = 'ʔ';
                         continue;
                     }
@@ -212,8 +213,7 @@ public static class ArpabetToIpa
                     v = rDropped && GbRColored.TryGetValue(s.Base, out string? colored) ? colored : GbVowels[s.Base];
                     break;
             }
-            // misaki's British dictionaries rarely mark secondary stress.
-            sb.Append(s.Stress == 1 ? "ˈ" : "").Append(v);
+            sb.Append(StressMark(s.Stress)).Append(v);
         }
         return sb.ToString();
     }

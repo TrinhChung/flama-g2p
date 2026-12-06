@@ -187,4 +187,107 @@ public class EnglishG2PTests
         var g2p = new EnglishG2P(oovStrategy: OovStrategy.Throw);
         Assert.Throws<KeyNotFoundException>(() => g2p.Phonemize("xyzabc"));
     }
+
+    [Fact]
+    public void EnglishG2P_Phonemize_MsPercentFractionsAndShortAlphanumerics()
+    {
+        var g2p = new EnglishG2P();
+        var throwG2p = new EnglishG2P(oovStrategy: OovStrategy.Throw);
+
+        Assert.Equal("mˈɪz lˈi", g2p.Phonemize("Ms. Lee"));
+        Assert.Equal("mˈɪz lˈi", throwG2p.Phonemize("Ms. Lee"));
+
+        Assert.Equal("fˈɪfti pəɹsˈɛnt, sˈɪksti pəɹsˈɛnt.", g2p.Phonemize("50%, 60%."));
+        Assert.Equal("(fˈɪfti pəɹsˈɛnt)", g2p.Phonemize("(50%)"));
+
+        Assert.Equal("wˈʌn hˈæf", g2p.Phonemize("1/2"));
+        Assert.Equal("θɹˈi kwˈɔɹTəɹz", g2p.Phonemize("3/4"));
+        Assert.Equal("tˈu θˈɜɹdz", g2p.Phonemize("2/3"));
+        Assert.Equal("wˈʌn ænd wˈʌn hˈæf", g2p.Phonemize("1 1/2"));
+
+        Assert.Equal("ˈIfˌOn fˈIv ˈɛs", g2p.Phonemize("iPhone 5s"));
+        Assert.Equal("nˌIntˈin nˈIndiz", g2p.Phonemize("1990s"));
+        Assert.Equal("ˈATiz", g2p.Phonemize("'80s"));
+
+        Assert.StartsWith("ˌAˈɛm", g2p.Phonemize("AM radio"));
+        Assert.Equal("ˌI æm", g2p.Phonemize("I AM"));
+    }
+
+    [Fact]
+    public void EnglishG2P_Phonemize_CmuDictionarySupportsInflectionsAndHyphenatedCompounds()
+    {
+        var cmu = new CmuDictionary();
+        cmu.Add("FLAMAX", new[] { "F", "L", "AA1", "M", "AH0", "K", "S" });
+        var g2p = new EnglishG2P(cmu, OovStrategy.Throw);
+
+        Assert.Equal("flˈɑməks", g2p.Phonemize("flamax"));
+        Assert.Equal("flˈɑməksᵻz", g2p.Phonemize("flamax's"));
+        Assert.Equal("flˈɑməksᵻz", g2p.Phonemize("flamaxes"));
+        string compound = g2p.Phonemize("flamax-book");
+        Assert.Contains("bˌʊk", compound);
+        Assert.Contains("ɑməks", compound);
+
+        Assert.Equal("flˈɑməz", g2p.Phonemize("Flama's"));
+    }
+
+    [Fact]
+    public void EnglishG2P_Phonemize_HeteronymsUnitsCurrenciesTimesAbbreviationsAndPhones()
+    {
+        var g2p = new EnglishG2P();
+
+        // Heteronym POS disambiguation
+        Assert.Equal("pɹizˈɛnt ɐ ɡˈɪft", g2p.Phonemize("present a gift"));
+        Assert.Equal("pˈipᵊl lˈɪv hˈɪɹ", g2p.Phonemize("people live here"));
+        Assert.Equal("hˈɛvi lˈɛd", g2p.Phonemize("heavy lead"));
+        Assert.Equal("wˈInd ðə klˈɑk", g2p.Phonemize("wind the clock"));
+
+        // Units & currencies
+        string mb = g2p.Phonemize("1024 MB");
+        Assert.Contains("θˈWzᵊnd", mb);
+        Assert.Contains("mˈɛɡəbˌIts", mb);
+        Assert.Contains("θˈWzᵊnd kəlˈɑməTəɹz", g2p.Phonemize("1,000 km"));
+        Assert.Contains("pˈYnt fˈIv zˈɪɹO jˈɛn", g2p.Phonemize("¥100.50"));
+        Assert.Contains("pˈYnt nˈIn nˈIn nˈIn dˈɑləɹz", g2p.Phonemize("$1.999"));
+        Assert.Equal("fˈIv θˈWzᵊnd dˈɑləɹz", g2p.Phonemize("$5k"));
+        Assert.Equal("wˈʌn θˈWzᵊnd fˈIv hˈʌndɹəd mˈɪljᵊn dˈɑləɹz", g2p.Phonemize("$1,500 million"));
+
+        // Times, abbreviations, phone numbers, slash dates
+        Assert.Contains("ˌAˈɛm. ɡˌO", g2p.Phonemize("Meet at 7am. Go home."));
+        string tenOhFive = g2p.Phonemize("10:05 am");
+        Assert.EndsWith("ˌAˈɛm", tenOhFive);
+        Assert.Equal("fˌɔɹtˈin hˈʌndɹəd", g2p.Phonemize("14:00"));
+        Assert.DoesNotContain("vˈɜɹsəs", g2p.Phonemize("VS Code"));
+        Assert.Equal("mˈAn stɹˈit.", g2p.Phonemize("Main St."));
+        Assert.Equal("sˈAnt lˈui", g2p.Phonemize("St. Louis"));
+        Assert.Equal("ɛtsˈɛTəɹə,", g2p.Phonemize("etc.,"));
+        Assert.Equal("fˈIv fˈIv fˈIv, wˈʌn tˈu θɹˈi fˈɔɹ", g2p.Phonemize("555-1234"));
+        Assert.StartsWith("ʤˈænjəwˌɛɹi fˌɪftˈinθ,", g2p.Phonemize("01/15/2024"));
+    }
+
+    [Fact]
+    public void EnglishG2P_Phonemize_BritishSecondaryStressStemmingAndLoanwords()
+    {
+        var g2p = new EnglishG2P();
+
+        // British secondary stress preserved
+        string gbActivationist = ArpabetToIpa.ConvertWord(NeuralG2P.Default.Predict("activationist"), british: true);
+        Assert.Equal("ˌaktɪvˈAʃənɪst", gbActivationist);
+
+        // -ed / -ing / -cked stemming, plural possessives, -tons
+        Assert.Equal("wˈɑntᵻd", g2p.Phonemize("wanted"));
+        Assert.Equal("stˈɑpt", g2p.Phonemize("stopped"));
+        Assert.Equal("pˈænɪkt", g2p.Phonemize("panicked"));
+        Assert.Equal("mˈAkɪŋ", g2p.Phonemize("making"));
+        Assert.Equal("wˈɪʤəts", g2p.Phonemize("widgets'"));
+        string buttonsIpa = EnglishPhonemes.ToKokoroV1(ArpabetToIpa.ConvertWord(new[] { "B", "AH1", "T", "AH0", "N", "Z" }));
+        Assert.Equal("bˈʌtnz", buttonsIpa);
+
+        // Leading zeros, Unicode minus, double hyphen, loanwords, neural diacritic decomposition
+        Assert.Equal("zˈɪɹO zˈɪɹO sˈɛvən", g2p.Phonemize("007"));
+        Assert.Equal("mˈInəs fˈIv", g2p.Phonemize("−5"));
+        Assert.Equal("wˈɜɹd — wˈɜɹd", g2p.Phonemize("word--word"));
+        Assert.Equal("ɹˈɛzəmˌA", g2p.Phonemize("résumé"));
+        Assert.Equal("ɹəzˈum", g2p.Phonemize("resume"));
+        Assert.Equal(NeuralG2P.Default.Predict("cafe"), NeuralG2P.Default.Predict("café"));
+    }
 }

@@ -24,50 +24,55 @@ public static class ChineseTextNormalizer
     private static readonly string[] Units = { "", "十", "百", "千" };
     private static readonly string[] BigUnits = { "", "万", "亿", "万亿" };
 
-    // Common measure words where "2" must be verbalized as "两" instead of "二"
+    // Common measure words where standalone "2" must be verbalized as "两" instead of "二"
     private static readonly HashSet<char> MeasureWords = new()
     {
         '个', '只', '条', '本', '支', '张', '块', '把', '位', '瓶', '杯',
-        '双', '套', '家', '部', '间', '天', '年', '次', '点', '份', '栋',
-        '首', '门', '句', '辆', '台', '架', '艘', '匹', '座', '名', '斤', '两'
+        '双', '套', '家', '部', '间', '天', '年', '次', '份', '栋',
+        '首', '门', '句', '辆', '台', '架', '艘', '匹', '座', '名', '斤'
     };
+
+    private const string NonStandaloneTwoPrefixChars = "零〇一二三四五六七八九十百千万亿第初点.";
 
     public static string Normalize(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return string.Empty;
 
-        // 1. Convert Full-width ASCII & digits to Half-width
-        text = ToHalfWidth(text);
+        // 1. Convert Full-width ASCII & digits to Half-width; normalize ideological zero 〇 and Unicode minus −
+        text = ToHalfWidth(text).Replace('〇', '零').Replace('−', '-');
 
-        // 2. Units, symbols and temperatures
-        text = NormalizeSymbols(text);
+        // 2. Strip thousands separators inside grouped numbers ($1,200 / 1,234,567)
+        text = Regex.Replace(text, @"(?<=\d),(?=\d{3}(?:,\d{3})*(?!\d))", "");
 
-        // 3. Dates (e.g. 2026年9月6日, 2026-09-06, 2026/09/06)
+        // 3. Dates (e.g. 2026年9月6日, 2026-09-06, 2026/09/06) before fractions/times/integers
         text = NormalizeDates(text);
 
         // 4. Time (e.g. 15:30, 08:05:20)
         text = NormalizeTimes(text);
 
-        // 5. Mobile & Telephone numbers (11 digits: 13800138000)
+        // 5. Mobile & Landline Telephone numbers (13800138000, 010-12345678, 400/800)
         text = NormalizePhoneNumbers(text);
 
-        // 6. Percentages (e.g. 25%, 3.5%)
+        // 6. Units, symbols and temperatures
+        text = NormalizeSymbols(text);
+
+        // 7. Percentages (e.g. 25%, -20%, 3.5%)
         text = NormalizePercentages(text);
 
-        // 7. Fractions (e.g. 1/3, 2/5)
+        // 8. Fractions (e.g. 1/3, 2/5, 1.5/2)
         text = NormalizeFractions(text);
 
-        // 8. Decimals (e.g. 3.14, 0.05)
+        // 9. Multi-dot versions and Decimals (e.g. 1.2.3, 3.14, -3.14, 0.05)
         text = NormalizeDecimals(text);
 
-        // 9. Quantifier "2" before measure words (e.g. 2个 -> 两个)
+        // 10. Quantifier "2" before measure words (e.g. 2个 -> 两个, excluding 第2个, 2.5, 202个, 2两)
         text = NormalizeQuantifiers(text);
 
-        // 10. Remaining pure integers
+        // 11. Remaining integers (preserving alphanumeric tokens like B2B and English phrases like iPhone 15)
         text = NormalizeIntegers(text);
 
-        // 11. Traditional to Simplified common character conversion
-        text = ConvertTraditionalToSimplified(text);
+        // 12. Traditional to Simplified Chinese conversion
+        text = TraditionalChineseMap.Convert(text);
 
         return text;
     }
@@ -95,33 +100,51 @@ public static class ChineseTextNormalizer
 
     private static string NormalizeSymbols(string text)
     {
-        text = Regex.Replace(text, @"(\d+(?:\.\d+)?)\s*℃", m => $"{m.Groups[1].Value}摄氏度");
-        text = Regex.Replace(text, @"(\d+(?:\.\d+)?)\s*°C", m => $"{m.Groups[1].Value}摄氏度", RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"(\d+(?:\.\d+)?)\s*°", m => $"{m.Groups[1].Value}度");
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*℃", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}摄氏度");
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*°C", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}摄氏度", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*°", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}度");
 
-        // Currencies
-        text = Regex.Replace(text, @"\$\s*(\d+(?:\.\d+)?)", m => $"{m.Groups[1].Value}美元");
-        text = Regex.Replace(text, @"[¥￥]\s*(\d+(?:\.\d+)?)", m => $"{m.Groups[1].Value}元");
-        text = Regex.Replace(text, @"€\s*(\d+(?:\.\d+)?)", m => $"{m.Groups[1].Value}欧元");
+        // Currencies (handle negative prefix either before or after symbol)
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)\$\s*(\d+(?:\.\d+)?)", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}美元");
+        text = Regex.Replace(text, @"\$\s*(-\d+(?:\.\d+)?)", m => $"负{m.Groups[1].Value[1..]}美元");
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)[¥￥]\s*(\d+(?:\.\d+)?)", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}元");
+        text = Regex.Replace(text, @"[¥￥]\s*(-\d+(?:\.\d+)?)", m => $"负{m.Groups[1].Value[1..]}元");
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)€\s*(\d+(?:\.\d+)?)", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}欧元");
+        text = Regex.Replace(text, @"€\s*(-\d+(?:\.\d+)?)", m => $"负{m.Groups[1].Value[1..]}欧元");
 
-        // Units
-        text = Regex.Replace(text, @"(\d+(?:\.\d+)?)\s*kg\b", m => $"{m.Groups[1].Value}千克", RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"(\d+(?:\.\d+)?)\s*km\b", m => $"{m.Groups[1].Value}千米", RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"(\d+(?:\.\d+)?)\s*cm\b", m => $"{m.Groups[1].Value}厘米", RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"(\d+(?:\.\d+)?)\s*m\b", m => $"{m.Groups[1].Value}米", RegexOptions.IgnoreCase);
+        // Units (m and g are case-sensitive lowercase to avoid matching 10M/5G as meters/grams)
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*kg(?![A-Za-z])", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}千克", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*km(?![A-Za-z])", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}千米", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*cm(?![A-Za-z])", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}厘米", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*mm(?![A-Za-z])", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}毫米", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*ml(?![A-Za-z])", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}毫升", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*mg(?![A-Za-z])", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}毫克", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*m(?![A-Za-z])", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}米");
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*g(?![A-Za-z])", m => $"{UnaryMinus(m.Groups[1].Value)}{m.Groups[2].Value}克");
 
         return text;
     }
 
+    private static string UnaryMinus(string sign) => sign == "-" ? "负" : string.Empty;
+
     private static string NormalizeDates(string text)
     {
-        // 2026年9月6日 or 2026年09月06日
-        text = Regex.Replace(text, @"(\d{2,4})年\s*(\d{1,2})月\s*(\d{1,2})[日号]", m =>
+        // ISO & slash dates: 2026-09-06, 2026/09/06
+        text = Regex.Replace(text, @"(?<![\dA-Za-z])(1\d{3}|20\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])(?![\dA-Za-z])", m =>
         {
             string year = DigitsToChinese(m.Groups[1].Value);
             string month = IntegerToChinese(long.Parse(m.Groups[2].Value));
             string day = IntegerToChinese(long.Parse(m.Groups[3].Value));
             return $"{year}年{month}月{day}日";
+        });
+
+        // 2026年9月6日 or 2026年9月6号
+        text = Regex.Replace(text, @"(\d{2,4})年\s*(\d{1,2})月\s*(\d{1,2})([日号])", m =>
+        {
+            string year = DigitsToChinese(m.Groups[1].Value);
+            string month = IntegerToChinese(long.Parse(m.Groups[2].Value));
+            string day = IntegerToChinese(long.Parse(m.Groups[3].Value));
+            return $"{year}年{month}月{day}{m.Groups[4].Value}";
         });
 
         // 2026年9月
@@ -132,19 +155,19 @@ public static class ChineseTextNormalizer
             return $"{year}年{month}月";
         });
 
-        // 2026年
-        text = Regex.Replace(text, @"(\d{2,4})年", m =>
+        // Standalone 4-digit calendar year only (e.g. 2026年), leaving durations like 20年 / 2年 as cardinals/quantifiers
+        text = Regex.Replace(text, @"(?<!\d)(\d{4})年", m =>
         {
             string year = DigitsToChinese(m.Groups[1].Value);
             return $"{year}年";
         });
 
-        // 9月6日
-        text = Regex.Replace(text, @"(\d{1,2})月\s*(\d{1,2})[日号]", m =>
+        // 9月6日 or 9月6号
+        text = Regex.Replace(text, @"(\d{1,2})月\s*(\d{1,2})([日号])", m =>
         {
             string month = IntegerToChinese(long.Parse(m.Groups[1].Value));
             string day = IntegerToChinese(long.Parse(m.Groups[2].Value));
-            return $"{month}月{day}日";
+            return $"{month}月{day}{m.Groups[3].Value}";
         });
 
         return text;
@@ -190,52 +213,73 @@ public static class ChineseTextNormalizer
             return DigitsToChinese(m.Value.Replace("-", ""));
         });
 
+        // Landline numbers (e.g. 010-12345678, 0571-88888888)
+        text = Regex.Replace(text, @"(?<!\d)0\d{2,3}-\d{7,8}(?!\d)", m =>
+        {
+            return DigitsToChinese(m.Value.Replace("-", ""));
+        });
+
         return text;
     }
 
     private static string NormalizePercentages(string text)
     {
-        return Regex.Replace(text, @"(\d+(?:\.\d+)?)\s*%", m =>
+        return Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)\s*%", m =>
         {
-            string num = m.Groups[1].Value;
+            string prefix = UnaryMinus(m.Groups[1].Value);
+            string num = m.Groups[2].Value;
             string chineseNum = num.Contains('.') ? DecimalToChinese(num) : IntegerToChinese(long.Parse(num));
-            return $"百分之{chineseNum}";
+            return $"{prefix}百分之{chineseNum}";
         });
     }
 
     private static string NormalizeFractions(string text)
     {
-        return Regex.Replace(text, @"(\d+)/(\d+)", m =>
+        return Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)(?![\dA-Za-z])", m =>
         {
-            string numerator = IntegerToChinese(long.Parse(m.Groups[1].Value));
-            string denominator = IntegerToChinese(long.Parse(m.Groups[2].Value));
-            return $"{denominator}分之{numerator}";
+            string prefix = UnaryMinus(m.Groups[1].Value);
+            string numStr = m.Groups[2].Value;
+            string denStr = m.Groups[3].Value;
+            string numerator = numStr.Contains('.') ? DecimalToChinese(numStr) : IntegerToChinese(long.Parse(numStr));
+            string denominator = denStr.Contains('.') ? DecimalToChinese(denStr) : IntegerToChinese(long.Parse(denStr));
+            return $"{prefix}{denominator}分之{numerator}";
         });
     }
 
     private static string NormalizeDecimals(string text)
     {
-        return Regex.Replace(text, @"(\d+)\.(\d+)", m =>
+        // Multi-dot version-like strings (e.g. 1.2.3, v1.2.3)
+        text = Regex.Replace(text, @"(?<!\d)(\d+(?:\.\d+){2,})(?!\d)", m =>
         {
-            return DecimalToChinese(m.Value);
+            var parts = m.Value.Split('.');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                parts[i] = parts[i].Length > 1 && parts[i][0] == '0'
+                    ? DigitsToChinese(parts[i])
+                    : (long.TryParse(parts[i], out long v) ? IntegerToChinese(v) : DigitsToChinese(parts[i]));
+            }
+            return string.Join("点", parts);
+        });
+
+        return Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+)\.(\d+)(?!\.\d)", m =>
+        {
+            return UnaryMinus(m.Groups[1].Value) + DecimalToChinese($"{m.Groups[2].Value}.{m.Groups[3].Value}");
         });
     }
 
     private static string NormalizeQuantifiers(string text)
     {
-        // Replace '2' before measure words with '两' (e.g. 2个 -> 两个, 2本 -> 两本)
+        // Replace standalone '2' before measure words with '两' (e.g. 2个 -> 两个, 2本 -> 两本)
         var sb = new StringBuilder();
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
             if (c == '2' || c == '二')
             {
-                // Check if followed by a measure word
                 if (i + 1 < text.Length && MeasureWords.Contains(text[i + 1]))
                 {
-                    // Ensure it's not part of a larger number (e.g. 12个, 22个)
-                    bool prevIsDigit = i > 0 && (char.IsDigit(text[i - 1]) || text[i - 1] == '十' || text[i - 1] == '百');
-                    if (!prevIsDigit)
+                    bool prevIsNumericOrOrdinal = i > 0 && (char.IsDigit(text[i - 1]) || NonStandaloneTwoPrefixChars.Contains(text[i - 1]));
+                    if (!prevIsNumericOrOrdinal)
                     {
                         sb.Append('两');
                         continue;
@@ -249,14 +293,48 @@ public static class ChineseTextNormalizer
 
     private static string NormalizeIntegers(string text)
     {
-        return Regex.Replace(text, @"\d+", m =>
+        return Regex.Replace(text, @"(?<![\dA-Za-z])(-?)(\d+)(?!\d)", m =>
         {
-            if (long.TryParse(m.Value, out long val))
+            string digits = m.Groups[2].Value;
+            string sign = m.Groups[1].Value;
+
+            // Keep trailing digits inside English-style phrases (e.g. "iPhone 15") unless followed by Chinese text
+            if (string.IsNullOrEmpty(sign) && IsPrecededByLatinWordSpace(text, m.Index))
             {
-                return IntegerToChinese(val);
+                int afterIdx = m.Index + m.Length;
+                bool followedByHanzi = afterIdx < text.Length && text[afterIdx] >= '\u3400' && text[afterIdx] <= '\u9FFF';
+                if (!followedByHanzi)
+                {
+                    return m.Value;
+                }
             }
-            return DigitsToChinese(m.Value);
+
+            // Only treat '-' as unary negative sign when preceded by start, whitespace, or opening/punctuation char
+            string prefix = "";
+            if (sign == "-")
+            {
+                bool unary = m.Index == 0 || !char.IsLetterOrDigit(text[m.Index - 1]);
+                if (unary)
+                {
+                    prefix = "负";
+                }
+                else
+                {
+                    prefix = "-";
+                }
+            }
+
+            string numWords = long.TryParse(digits, out long val) ? IntegerToChinese(val) : DigitsToChinese(digits);
+            return prefix + numWords;
         });
+    }
+
+    private static bool IsPrecededByLatinWordSpace(string text, int index)
+    {
+        int i = index - 1;
+        if (i < 1 || text[i] != ' ') return false;
+        while (i >= 0 && text[i] == ' ') i--;
+        return i >= 0 && ((text[i] >= 'A' && text[i] <= 'Z') || (text[i] >= 'a' && text[i] <= 'z'));
     }
 
     public static string DecimalToChinese(string decimalStr)
@@ -374,32 +452,5 @@ public static class ChineseTextNormalizer
         }
 
         return result;
-    }
-
-    private static readonly Dictionary<char, char> TraditionalToSimplifiedMap = new()
-    {
-        { '國', '国' }, { '學', '学' }, { '這', '这' }, { '們', '们' }, { '點', '点' },
-        { '時', '时' }, { '東', '东' }, { '西', '西' }, { '話', '话' }, { '說', '说' },
-        { '個', '个' }, { '為', '为' }, { '會', '会' }, { '過', '过' }, { '發', '发' },
-        { '開', '开' }, { '電', '电' }, { '車', '车' }, { '經', '经' }, { '現', '现' },
-        { '實', '实' }, { '問', '问' }, { '題', '题' }, { '樣', '样' }, { '讓', '让' },
-        { '給', '给' }, { '長', '长' }, { '關', '关' }, { '門', '门' }, { '書', '书' }
-    };
-
-    private static string ConvertTraditionalToSimplified(string text)
-    {
-        var sb = new StringBuilder(text.Length);
-        foreach (char c in text)
-        {
-            if (TraditionalToSimplifiedMap.TryGetValue(c, out char simplified))
-            {
-                sb.Append(simplified);
-            }
-            else
-            {
-                sb.Append(c);
-            }
-        }
-        return sb.ToString();
     }
 }

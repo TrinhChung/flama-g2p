@@ -42,8 +42,8 @@ public static class PinyinToIpa
 
     private static readonly Dictionary<string, string[]> SyllabicConsonantMappings = new(StringComparer.OrdinalIgnoreCase)
     {
-        { "hm", new[] { "h", "m0" } },
-        { "hng", new[] { "h", "ŋ0" } },
+        { "hm", new[] { "x", "m0" } },
+        { "hng", new[] { "x", "ŋ0" } },
         { "m", new[] { "m0" } },
         { "n", new[] { "n0" } },
         { "ng", new[] { "ŋ0" } }
@@ -52,6 +52,7 @@ public static class PinyinToIpa
     private static readonly Dictionary<string, string[]> InterjectionMappings = new(StringComparer.OrdinalIgnoreCase)
     {
         { "io", new[] { "j", "ɔ0" } },
+        { "yo", new[] { "j", "ɔ0" } },
         { "ê", new[] { "ɛ0" } },
         { "er", new[] { "ɚ0" } },
         { "o", new[] { "ɔ0" } }
@@ -75,6 +76,7 @@ public static class PinyinToIpa
         { "iao", new[] { "j", "au̯0" } },
         { "ie", new[] { "j", "e0" } },
         { "in", new[] { "i0", "n" } },
+        { "io", new[] { "j", "ɔ0" } },
         { "iou", new[] { "j", "ou̯0" } },
         { "ing", new[] { "i0", "ŋ" } },
         { "iong", new[] { "j", "ɔ0", "ŋ" } },
@@ -177,6 +179,11 @@ public static class PinyinToIpa
             {
                 FinalMappingAfterZCS.TryGetValue(final, out finalIpaArr);
             }
+            else if (string.Equals(initial, "l", StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(final, "o", StringComparison.OrdinalIgnoreCase))
+            {
+                finalIpaArr = new[] { "ɔ0" };
+            }
 
             if (finalIpaArr == null)
             {
@@ -198,13 +205,59 @@ public static class PinyinToIpa
     }
 
     /// <summary>
-    /// Normalizes Binh Am written abbreviations: ui -> uei, iu -> iou, un -> uen (under strict initial contexts).
+    /// Applies Mandarin erhua (儿化音) coda elision and rhotacization to a single retoned Kokoro IPA syllable.
+    /// </summary>
+    public static string ApplyErhuaToIpa(string retonedSyllableIpa)
+    {
+        if (string.IsNullOrEmpty(retonedSyllableIpa) || retonedSyllableIpa.EndsWith('ɚ'))
+        {
+            return retonedSyllableIpa;
+        }
+
+        string ipa = retonedSyllableIpa;
+        bool hasVelarNasal = ipa.EndsWith('ŋ');
+        if (ipa.EndsWith('n') || hasVelarNasal)
+        {
+            ipa = ipa[..^1];
+        }
+
+        string toneArrow = "";
+        if (ipa.Length > 0 && ipa[^1] is '→' or '↗' or '↓' or '↘')
+        {
+            toneArrow = ipa[^1].ToString();
+            ipa = ipa[..^1];
+        }
+
+        if (ipa.EndsWith("ai", StringComparison.Ordinal))
+        {
+            ipa = ipa[..^1];
+        }
+        else if (ipa.EndsWith("ei", StringComparison.Ordinal))
+        {
+            ipa = ipa[..^2] + "ə";
+        }
+        else if (ipa.EndsWith("ɨ", StringComparison.Ordinal))
+        {
+            ipa = ipa[..^1] + "ə";
+        }
+
+        if (hasVelarNasal)
+        {
+            ipa += "\u0303";
+        }
+
+        return ipa + toneArrow + "ɚ";
+    }
+
+    /// <summary>
+    /// Normalizes Binh Am written abbreviations: ui -> uei, iu -> iou, un -> uen (under strict initial contexts),
+    /// and converts written v / u: umlauts to ü before vowel/final splitting.
     /// </summary>
     public static string NormalizePinyinOrthography(string pinyin)
     {
         if (string.IsNullOrWhiteSpace(pinyin)) return pinyin;
 
-        string lower = pinyin.ToLowerInvariant();
+        string lower = pinyin.Trim().ToLowerInvariant().Replace("u:", "ü").Replace('v', 'ü');
         string tone = "";
         string normal = lower;
         if (lower.Length > 1 && char.IsDigit(lower[^1]))
@@ -300,6 +353,7 @@ public static class PinyinToIpa
                 "yong" => (null, "iong"),
                 "yung" => (null, "iong"),
                 "you" => (null, "iou"),
+                "yo" => (null, "io"),
                 "yu" => (null, "ü"),
                 "yue" => (null, "üe"),
                 "yuan" => (null, "üan"),
@@ -315,6 +369,7 @@ public static class PinyinToIpa
                 "wu" => (null, "u"),
                 "wa" => (null, "ua"),
                 "wai" => (null, "uai"),
+                "wei" => (null, "uei"),
                 "wan" => (null, "uan"),
                 "wen" => (null, "uen"),
                 "wang" => (null, "uang"),

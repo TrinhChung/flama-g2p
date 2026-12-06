@@ -109,6 +109,10 @@ public static class EnglishTokenizer
         suffix.Reverse();
 
         tokens.AddRange(prefix);
+        if (end == start && suffix.Count == 0 && prefix.Count > 0)
+        {
+            prefix[^1].Whitespace = ws;
+        }
         if (end > start)
         {
             SplitCore(chunk[start..end], suffix.Count == 0 ? ws : "", tokens, ref quoteOpen);
@@ -211,7 +215,7 @@ public static class EnglishTokenizer
 
     private static readonly HashSet<string> PluralSubjects = new(StringComparer.OrdinalIgnoreCase)
     {
-        "i", "you", "we", "they"
+        "i", "you", "we", "they", "people", "men", "women", "children", "police"
     };
 
     private static readonly HashSet<string> SingularSubjects = new(StringComparer.OrdinalIgnoreCase)
@@ -248,13 +252,51 @@ public static class EnglishTokenizer
         "his", "our", "their", "being", "having"
     };
 
+    private static readonly HashSet<string> VerbNounHeteronyms = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "present", "wind", "record", "produce", "project", "object", "subject", "conduct",
+        "permit", "refuse", "desert", "contest", "contract", "convert", "insult", "protest",
+        "suspect", "update", "upgrade", "use", "close", "excuse", "house", "lead", "live", "read"
+    };
+
+    private static readonly HashSet<string> LeadMetalPrevWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "heavy", "molten", "liquid", "toxic", "pure", "pencil", "unleaded", "solid"
+    };
+
+    private static readonly HashSet<string> LeadMetalNextWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "poisoning", "pipe", "pipes", "paint", "acid", "bullet", "bullets", "weight", "weights"
+    };
+
+    private static readonly HashSet<string> NonPluralVerbPrevS = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "this", "his", "its", "was", "is", "does", "has", "yes", "always", "sometimes", "as", "us"
+    };
+
     /// <summary>
-    /// Assigns the few tags misaki's lexicon reacts to (DT, PRP, IN, TO, VB*, NN, JJ).
+    /// Assigns the few tags misaki's lexicon reacts to (DT, PRP, IN, TO, VB*, NN, NNP, JJ).
     /// Tags are only set when the local context is unambiguous enough; otherwise the
     /// lexicon's DEFAULT pronunciation is used.
     /// </summary>
     public static void AssignTags(List<EnglishToken> tokens)
     {
+        int alphaWords = 0;
+        int allCapsWords = 0;
+        foreach (var tk in tokens)
+        {
+            if (tk.IsWord && tk.Text.Length >= 2 && IsAllAsciiUpper(tk.Text))
+            {
+                alphaWords++;
+                allCapsWords++;
+            }
+            else if (tk.IsWord && tk.Text.Length >= 2 && HasAsciiLetter(tk.Text))
+            {
+                alphaWords++;
+            }
+        }
+        bool allCapsSentence = alphaWords >= 2 && allCapsWords == alphaWords;
+
         for (int i = 0; i < tokens.Count; i++)
         {
             var tk = tokens[i];
@@ -276,11 +318,13 @@ public static class EnglishTokenizer
                 case "that":
                     if (next == null) tk.Tag = "DT";
                     continue;
-                case "in":
-                case "vs":
+                case "in" when tk.Text != "IN" || allCapsSentence:
                     if (next != null) tk.Tag = "IN";
                     continue;
-                case "to":
+                case "vs" when tk.Text != "VS" || allCapsSentence:
+                    if (next != null) tk.Tag = "IN";
+                    continue;
+                case "to" when tk.Text != "TO" || allCapsSentence:
                     if (next != null) tk.Tag = "TO";
                     continue;
                 case "used":
@@ -289,8 +333,36 @@ public static class EnglishTokenizer
             }
 
             var (prev, skippedAdverb) = PreviousContentWord(tokens, i);
-            if (prev == null) continue;
-            string pl = prev.Text.ToLowerInvariant().Replace('’', '\'');
+            string? pl = prev?.Text.ToLowerInvariant().Replace('’', '\'');
+
+            // Acronym / all-caps proper noun detection (e.g. "AM radio", "PM", "USA", "CEO"),
+            // skipping whole-sentence ALL-CAPS and "I AM".
+            if (!allCapsSentence &&
+                tk.Text.Length is >= 2 and <= 5 &&
+                IsAllAsciiUpper(tk.Text) &&
+                !(lw == "am" && pl == "i"))
+            {
+                tk.Tag = "NNP";
+                continue;
+            }
+
+            if (lw == "lead" &&
+                ((pl != null && LeadMetalPrevWords.Contains(pl)) ||
+                 (nextLower != null && LeadMetalNextWords.Contains(nextLower))))
+            {
+                tk.Tag = "NN_METAL";
+                continue;
+            }
+
+            // Clause-initial imperative verb followed by an object ("present a gift", "wind the clock")
+            bool atClauseStart = i == 0 || (!tokens[i - 1].IsWord && tokens[i - 1].Phonemes is "." or "!" or "?" or ";" or "—" or "“" or ":");
+            if (atClauseStart && VerbNounHeteronyms.Contains(lw) && nextLower != null && ObjectStarters.Contains(nextLower))
+            {
+                tk.Tag = "VB";
+                continue;
+            }
+
+            if (pl == null) continue;
 
             if (VerbTriggers.Contains(pl))
             {
@@ -318,7 +390,32 @@ public static class EnglishTokenizer
             {
                 tk.Tag = "NN";
             }
+            else if (VerbNounHeteronyms.Contains(lw) &&
+                     pl.Length > 3 && pl.EndsWith('s') &&
+                     !SingularSubjects.Contains(pl) && !NonPluralVerbPrevS.Contains(pl))
+            {
+                tk.Tag = "VB";
+            }
         }
+    }
+
+    private static bool IsAllAsciiUpper(string s)
+    {
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (s[i] < 'A' || s[i] > 'Z') return false;
+        }
+        return s.Length > 0;
+    }
+
+    private static bool HasAsciiLetter(string s)
+    {
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) return true;
+        }
+        return false;
     }
 
     private static string? TagUsed(List<EnglishToken> tokens, int i, string? nextLower)

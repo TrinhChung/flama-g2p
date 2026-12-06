@@ -41,6 +41,8 @@ public class EnglishG2P : IG2P
         { "Kokoro", "kˈOkəɹO" },
         { "Misaki", "misˈɑki" },
         { "Flama", "flˈɑmə" },
+        { "résumé", "ɹˈɛzəmˌA" },
+        { "rosé", "ɹOzˈA" },
     };
 
     private readonly EnglishLexicon _lexicon;
@@ -80,7 +82,9 @@ public class EnglishG2P : IG2P
         {
             if (words[i] is EnglishToken single)
             {
-                single.Phonemes ??= Override(single.Text) ?? _lexicon.Phonemize(single.Text, single.Tag, ctx) ?? Fallback(single.Text);
+                single.Phonemes ??= Override(single.Text)
+                    ?? _lexicon.Phonemize(single.Text, single.Tag, ctx, SecondaryWordLookup)
+                    ?? Fallback(single.Text);
                 ctx = NextContext(ctx, single.Phonemes, single);
             }
             else
@@ -116,7 +120,7 @@ public class EnglishG2P : IG2P
     /// <summary>Context-free lookup of a single word (no fallback). Returns false if unknown.</summary>
     public bool TryLookupWord(string word, out string ipa)
     {
-        string? ps = _lexicon.Phonemize(word, null, new TokenContext()) ?? LookupCmu(word);
+        string? ps = _lexicon.Phonemize(word, null, new TokenContext(), SecondaryWordLookup) ?? LookupCmu(word);
         ipa = ps == null ? string.Empty : (KokoroV1Symbols ? EnglishPhonemes.ToKokoroV1(ps) : ps);
         return ps != null;
     }
@@ -170,7 +174,7 @@ public class EnglishG2P : IG2P
             if (w.Skip(left).Take(right - left).All(t => t.Phonemes == null))
             {
                 merged = Merge(w, left, right);
-                ps = Override(merged.Text) ?? _lexicon.Phonemize(merged.Text, merged.Tag, ctx);
+                ps = Override(merged.Text) ?? _lexicon.Phonemize(merged.Text, merged.Tag, ctx, SecondaryWordLookup);
             }
 
             if (ps != null)
@@ -303,6 +307,8 @@ public class EnglishG2P : IG2P
     // Out-of-vocabulary handling
     // ------------------------------------------------------------------
 
+    private string? SecondaryWordLookup(string word) => Override(word) ?? LookupCmu(word);
+
     private string? Override(string word)
     {
         if (!BuiltInOverrides.TryGetValue(word, out string? ps)) return null;
@@ -338,8 +344,15 @@ public class EnglishG2P : IG2P
                     string? spelled = _lexicon.GetNnp(word);
                     if (spelled != null) return spelled;
                 }
-                string[] arpa = NeuralG2P.Default.Predict(word);
-                return arpa.Length > 0 ? ArpabetToIpa.ConvertWord(arpa, British) : ConvertOovLetters(word);
+                try
+                {
+                    string[] arpa = NeuralG2P.Default.Predict(word);
+                    return arpa.Length > 0 ? ArpabetToIpa.ConvertWord(arpa, British) : ConvertOovLetters(word);
+                }
+                catch
+                {
+                    return ConvertOovLetters(word);
+                }
             }
             case OovStrategy.SimpleRules:
                 return ConvertOovLetters(word);
